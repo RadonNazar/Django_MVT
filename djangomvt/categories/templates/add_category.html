@@ -1,0 +1,220 @@
+{% extends 'layout.html' %}
+{% load static %}
+
+{% block content %}
+<div class="container mt-4">
+    <h2 class="mb-4">Створити категорію</h2>
+
+    <form method="POST" enctype="multipart/form-data" id="categoryForm" class="needs-validation" novalidate>
+        {% csrf_token %}
+
+        <div class="mb-3">
+            <label for="id_name" class="form-label">Назва категорії</label>
+            {{ form.name }}
+            <div class="invalid-feedback">Введіть назву категорії.</div>
+        </div>
+
+        <div class="mb-3">
+            <label for="id_description" class="form-label">Опис</label>
+            {{ form.description }}
+            <div class="invalid-feedback">Введіть опис категорії.</div>
+        </div>
+
+        <div class="mb-3">
+            <label for="id_image" class="form-label">Фото</label>
+            {{ form.image }}
+            <div class="form-text">Після вибору зʼявиться інструмент обрізки.</div>
+            <div class="invalid-feedback">Завантажте фото.</div>
+
+            <div class="mt-3">
+                <img id="preview" alt="Preview"
+                    style="max-width:300px; display:none; border:1px solid #ddd; padding:4px;">
+            </div>
+        </div>
+
+        <div class="mb-3 form-check">
+            {{ form.is_active }} <label class="form-check-label" for="id_is_active">Активна</label>
+        </div>
+
+        <button type="submit" class="btn btn-success">Створити</button>
+    </form>
+</div>
+
+<script>
+    (function () {
+        var script = document.createElement('script');
+        script.src = "https://cdn.tiny.cloud/1/no-api-key/tinymce/6/tinymce.min.js";
+        script.referrerPolicy = "origin";
+        script.onload = function () {
+            tinymce.init({
+                selector: 'textarea',
+                height: 300,
+                menubar: false,
+                plugins: 'lists link image table paste help wordcount',
+                toolbar: 'undo redo | formatselect | bold italic backcolor | \
+                          alignleft aligncenter alignright alignjustify | \
+                          bullist numlist outdent indent | removeformat | help'
+            });
+        };
+        script.onerror = function () {
+            var local = document.createElement('script');
+            local.src = "{% static 'js/tinymce/tinymce.min.js' %}";
+            document.head.appendChild(local);
+            local.onload = function () {
+                tinymce.init({ selector: 'textarea', height: 300, menubar: false });
+            };
+        };
+        document.head.appendChild(script);
+    })();
+</script>
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.5.13/cropper.min.js"></script>
+
+<style>
+    #crop-modal {
+        display: none;
+        position: fixed;
+        z-index: 2000;
+        left: 0;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        background: rgba(0, 0, 0, 0.75);
+        justify-content: center;
+        align-items: center;
+    }
+
+    #crop-box {
+        background: #fff;
+        padding: 12px;
+        max-width: 900px;
+        width: 95%;
+        border-radius: 6px;
+    }
+
+    #crop-image {
+        max-width: 100%;
+        display: block;
+    }
+</style>
+
+<div id="crop-modal">
+    <div id="crop-box">
+        <h5>Обрізка зображення</h5>
+        <img id="crop-image" src="" alt="Cropper preview">
+        <div class="mt-2 text-end">
+            <button id="crop-save" class="btn btn-primary">Обрізати і використовувати</button>
+            <button id="crop-cancel" class="btn btn-secondary">Скасувати</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    (function () {
+        'use strict';
+        const forms = document.querySelectorAll('.needs-validation');
+        Array.from(forms).forEach(function (form) {
+            form.addEventListener('submit', function (event) {
+                if (window.tinymce) {
+                    tinymce.triggerSave();
+                }
+
+                if (!form.checkValidity()) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                }
+                form.classList.add('was-validated');
+            }, false);
+        });
+
+        const fileInput = document.querySelector("input[type='file'][name='image']");
+        if (!fileInput) return;
+
+        const preview = document.getElementById('preview');
+        const cropModal = document.getElementById('crop-modal');
+        const cropImage = document.getElementById('crop-image');
+        const cropSaveBtn = document.getElementById('crop-save');
+        const cropCancelBtn = document.getElementById('crop-cancel');
+        let cropper = null;
+        let lastFile = null;
+
+        let objectUrl = null;
+        function setObjectUrl(url) {
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+            objectUrl = url;
+        }
+
+        fileInput.addEventListener('change', function (e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            lastFile = file;
+            const url = URL.createObjectURL(file);
+            setObjectUrl(url);
+            preview.src = url;
+            preview.style.display = 'block';
+
+            cropImage.src = url;
+            cropModal.style.display = 'flex';
+
+            if (cropper) {
+                cropper.destroy();
+                cropper = null;
+            }
+
+            cropImage.onload = function () {
+                cropper = new Cropper(cropImage, {
+                    aspectRatio: 1,
+                    viewMode: 1,
+                    autoCropArea: 1,
+                    movable: true,
+                    zoomable: true,
+                    responsive: true,
+                });
+            };
+        });
+
+        cropCancelBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            cropModal.style.display = 'none';
+            if (cropper) { cropper.destroy(); cropper = null; }
+        });
+
+        cropSaveBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            if (!cropper) return;
+
+            const canvas = cropper.getCroppedCanvas({
+                width: 800,
+                height: 800,
+                imageSmoothingQuality: 'high'
+            });
+
+            canvas.toBlob(function (blob) {
+                const newFile = new File([blob], lastFile ? lastFile.name : 'cropped.png', { type: blob.type });
+
+                const dataTransfer = new DataTransfer();
+                dataTransfer.items.add(newFile);
+                fileInput.files = dataTransfer.files;
+
+                const newUrl = URL.createObjectURL(newFile);
+                setObjectUrl(newUrl);
+                preview.src = newUrl;
+                preview.style.display = 'block';
+
+                cropModal.style.display = 'none';
+                if (cropper) { cropper.destroy(); cropper = null; }
+            }, 'image/jpeg', 0.9);
+        });
+
+        window.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape' && cropModal.style.display === 'flex') {
+                cropCancelBtn.click();
+            }
+        });
+
+    })();
+</script>
+
+{% endblock %}
